@@ -2,9 +2,9 @@
 
 ## Overview
 
-Rewrite pgweb from the ground up as a modern PostgreSQL database browser. Single-user tool, no auth system. The Go backend serves a React SPA and provides a JSON API backed by a per-project SQLite store for persistent state (saved queries, history, settings). The frontend is React + Vite + Tailwind + TanStack Query with Monaco Editor for SQL.
+Build a modern PostgreSQL database browser from scratch. Single-user tool, no auth system. A Go backend serves a React SPA and provides a JSON API backed by a per-project SQLite store for persistent state (saved queries, history, settings). The frontend is React + Vite + Tailwind + TanStack Query with Monaco Editor for SQL.
 
-The existing Go backend is a Gin-based HTTP API (`pkg/api/`, `pkg/client/`, `pkg/cli/`) with `go:embed` for static assets. The current frontend is vanilla jQuery + Ace Editor + Bootstrap 3, served from `static/`. **We are replacing the entire frontend and significantly restructuring the backend**, but the core PostgreSQL interaction layer (`pkg/client/`) and connection infrastructure (bookmarks, SSH tunnels) are battle-tested and should be preserved and extended, not rewritten from scratch.
+For reference, the original pgweb codebase is at https://github.com/sosedoff/pgweb — study its API surface, SQL introspection queries (`pkg/statements/`), and PostgreSQL client layer (`pkg/client/`) for context on how to interact with PostgreSQL. Do NOT copy code from it; write everything fresh.
 
 ---
 
@@ -17,11 +17,9 @@ pgweb/
 ├── main.go
 ├── go.mod
 ├── Makefile
-├── frontend/                    # Vite + React app (new)
+├── frontend/                    # Vite + React app
 │   ├── package.json
 │   ├── vite.config.ts
-│   ├── tailwind.config.ts
-│   ├── postcss.config.js
 │   ├── tsconfig.json
 │   ├── index.html
 │   └── src/
@@ -40,7 +38,7 @@ pgweb/
 │       │   │   ├── SqlEditor.tsx         # Monaco wrapper with PG autocomplete
 │       │   │   └── autocomplete.ts       # Custom Monaco completion provider
 │       │   ├── tabs/
-│       │   │   ├── TabBar.tsx            # Tab strip with add/close/reorder
+│       │   │   ├── TabBar.tsx            # Tab strip with add/close
 │       │   │   └── TabPanel.tsx          # Individual tab content container
 │       │   ├── results/
 │       │   │   ├── DataGrid.tsx          # Virtualized result table
@@ -51,7 +49,7 @@ pgweb/
 │       │   │   ├── SavedQueryList.tsx    # Sidebar or modal list of saved queries
 │       │   │   └── SaveQueryDialog.tsx   # Save/edit dialog
 │       │   ├── connection/
-│       │   │   ├── ConnectionDialog.tsx  # Connect form (URL, standard, SSH, bookmark)
+│       │   │   ├── ConnectionDialog.tsx  # Connect form (URL input)
 │       │   │   └── DatabaseSwitcher.tsx  # Database dropdown
 │       │   ├── ai/
 │       │   │   ├── AiQueryDialog.tsx     # "Generate SQL" modal
@@ -61,60 +59,51 @@ pgweb/
 │       │       ├── SearchInput.tsx
 │       │       └── Spinner.tsx
 │       ├── stores/
-│       │   ├── tabs.ts           # Tab state (zustand or context)
+│       │   ├── tabs.ts           # Tab state (zustand)
 │       │   └── connection.ts     # Current connection state
 │       └── lib/
 │           ├── format.ts         # JSONB formatting, byte display, date formatting
 │           └── keybindings.ts    # Keyboard shortcut definitions
 ├── pkg/
-│   ├── api/                     # Restructured HTTP API
+│   ├── api/                     # HTTP API (Gin)
 │   │   ├── router.go            # Gin route setup
 │   │   ├── middleware.go         # CORS, db-check, request logging
 │   │   ├── handlers_connection.go   # connect, disconnect, switch DB
 │   │   ├── handlers_schema.go       # databases, schemas, objects, tables, indexes
 │   │   ├── handlers_query.go        # run, explain, analyze, cancel
-│   │   ├── handlers_export.go       # CSV, JSON, XML, pg_dump
+│   │   ├── handlers_export.go       # CSV, JSON export
 │   │   ├── handlers_saved.go        # CRUD for saved queries (SQLite-backed)
 │   │   ├── handlers_history.go      # persistent query history (SQLite-backed)
 │   │   ├── handlers_ai.go           # LLM query generation proxy
 │   │   ├── helpers.go
 │   │   └── types.go
-│   ├── client/                  # PRESERVE — PostgreSQL client (sqlx + lib/pq)
+│   ├── client/                  # PostgreSQL client (sqlx + lib/pq)
 │   │   ├── client.go            # Connection, query execution, schema introspection
 │   │   ├── result.go            # Result/Row/Pagination types
-│   │   ├── dump.go              # pg_dump export
-│   │   ├── tunnel.go            # SSH tunnel
 │   │   ├── codec.go             # Binary data encoding
 │   │   └── util.go
-│   ├── store/                   # NEW — SQLite persistence layer
+│   ├── store/                   # SQLite persistence layer
 │   │   ├── store.go             # Open/migrate/close the SQLite DB
 │   │   ├── saved_queries.go     # CRUD: saved_queries table
 │   │   ├── history.go           # CRUD: query_history table
 │   │   ├── settings.go          # CRUD: settings table (AI API key, etc.)
 │   │   └── migrations.go        # Embedded SQL migrations
-│   ├── ai/                      # NEW — LLM integration
-│   │   ├── generate.go          # Schema-aware prompt builder + API call
-│   │   └── providers.go         # OpenAI / Anthropic provider abstraction
-│   ├── bookmarks/               # PRESERVE — TOML bookmark files
-│   ├── cli/                     # PRESERVE — CLI entrypoint, restructured
-│   ├── command/                 # PRESERVE — CLI flags/options
-│   ├── connection/              # PRESERVE — connection string building
-│   ├── statements/              # PRESERVE — embedded SQL for PG introspection
-│   ├── shared/                  # PRESERVE — SSHInfo type
-│   ├── history/                 # REMOVE — replaced by SQLite store
-│   ├── queries/                 # REMOVE — replaced by SQLite saved queries
-│   ├── connect/                 # REMOVE — third-party connect backend (not needed)
-│   └── metrics/                 # PRESERVE — Prometheus metrics
-├── static/                      # Replaced by go:embed of frontend/dist
+│   ├── ai/                      # LLM integration
+│   │   └── generate.go          # Schema-aware prompt builder + Anthropic API call
+│   ├── cli/                     # CLI entrypoint
+│   ├── command/                 # CLI flags/options
+│   ├── connection/              # Connection string building
+│   └── statements/              # Embedded SQL for PG introspection
+├── static/                      # go:embed of frontend/dist
 │   └── embed.go                 # go:embed frontend/dist/*
-└── .pgweb/                      # Example project-level config (gitignored except config.toml)
+└── .pgweb/                      # Project-level config (gitignored except config.toml)
     ├── pgweb.db                 # SQLite store (gitignored)
     └── config.toml              # Project connection config (committable)
 ```
 
 ### Build Pipeline
 
-1. `cd frontend && npm run build` → produces `frontend/dist/` with `index.html`, JS chunks, CSS
+1. `cd frontend && npm run build` produces `frontend/dist/` with `index.html`, JS chunks, CSS
 2. `static/embed.go` uses `//go:embed ../frontend/dist/*` to embed the built assets
 3. `go build -ldflags '...'` produces a single binary containing everything
 4. **Dev mode**: Vite dev server on `:5173`, Go server on `:8081` with CORS enabled. Vite proxies `/api` to Go. `PGWEB_DEV=1` env var skips embedded assets and serves from Vite.
@@ -176,8 +165,6 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
--- Default settings
-INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_provider', '');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_api_key', '');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('ai_model', '');
 ```
@@ -218,21 +205,18 @@ All endpoints are JSON. The API prefix is `/api` (configurable via `--prefix`).
 
 ### Connection Endpoints (handlers_connection.go)
 
-These remain largely the same as existing pgweb:
-
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/connect` | Connect via URL, standard fields, or bookmark ID |
+| POST | `/api/connect` | Connect via URL string |
 | POST | `/api/disconnect` | Close connection |
 | POST | `/api/switchdb` | Switch to different database on same server |
 | GET | `/api/connection` | Current connection info (host, user, db, version) |
 | GET | `/api/databases` | List all databases on server |
-| GET | `/api/bookmarks` | List available bookmarks |
 | GET | `/api/info` | App version, feature flags |
 
-### Schema Endpoints (handlers_schema.go)
+The connection dialog accepts a PostgreSQL URL (`postgres://user:pass@host:port/db`). On startup, if `--url` is passed as a CLI flag, the frontend skips the dialog and connects automatically.
 
-Preserved from existing:
+### Schema Endpoints (handlers_schema.go)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -255,7 +239,7 @@ Preserved from existing:
 | POST | `/api/query` | Execute SQL. Body: `{ "query": "SELECT ...", "tab_id": "..." }` |
 | POST | `/api/explain` | EXPLAIN the query |
 | POST | `/api/analyze` | EXPLAIN ANALYZE the query |
-| POST | `/api/query/cancel` | **NEW**: Cancel running query for a tab |
+| POST | `/api/query/cancel` | Cancel running query for a tab |
 
 **Query cancellation**: Each tab gets a `context.Context` stored server-side in a map keyed by tab ID. When `/api/query/cancel` is called with a `tab_id`, the server calls `cancel()` on that context. The PostgreSQL driver respects context cancellation and sends a cancel signal to the PG backend.
 
@@ -276,7 +260,6 @@ func RunQuery(c *gin.Context) {
     ctx, cancel := context.WithCancel(c.Request.Context())
 
     runningQueriesMu.Lock()
-    // Cancel any existing query for this tab
     if prev, ok := runningQueries[req.TabID]; ok {
         prev()
     }
@@ -290,7 +273,7 @@ func RunQuery(c *gin.Context) {
         cancel()
     }()
 
-    result, err := DB(c).QueryWithContext(ctx, req.Query)
+    result, err := client.QueryWithContext(ctx, req.Query)
     // ... handle result, write to history
 }
 
@@ -310,9 +293,7 @@ func CancelQuery(c *gin.Context) {
 }
 ```
 
-This requires adding a `QueryWithContext(ctx, query)` method to `pkg/client/Client` that uses the provided context instead of creating one from the timeout setting. The existing `query()` method creates its own context — the new method should accept an external one.
-
-### Saved Query Endpoints (handlers_saved.go) — NEW
+### Saved Query Endpoints (handlers_saved.go)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -324,27 +305,23 @@ This requires adding a `QueryWithContext(ctx, query)` method to `pkg/client/Clie
 
 All backed by the SQLite store.
 
-### History Endpoints (handlers_history.go) — NEW (replaces in-memory history)
+### History Endpoints (handlers_history.go)
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/history` | List history. `?limit=50&offset=0` |
 | DELETE | `/api/history` | Clear all history |
 
-History entries are automatically created when queries execute successfully (in `RunQuery`). Each entry records: SQL, database name, duration, row count, error message, timestamp.
+History entries are automatically created when queries execute (in `RunQuery`). Each entry records: SQL, database name, duration, row count, error message, timestamp.
 
 ### Export Endpoints (handlers_export.go)
 
-Preserved from existing:
-
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/export` | pg_dump export (SQL gzipped) |
 | GET | `/api/query?format=csv` | Export query results as CSV |
 | GET | `/api/query?format=json` | Export query results as JSON |
-| GET | `/api/tables_stats?format=csv&export=true` | Export table stats |
 
-### AI Endpoints (handlers_ai.go) — NEW
+### AI Endpoints (handlers_ai.go)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -355,11 +332,11 @@ Preserved from existing:
 #### AI Generate Flow
 
 1. Frontend sends `{ prompt: "show me all users who signed up last month", database: "myapp" }`
-2. Backend fetches the current schema context: table names, column names+types for all tables in the current database (using existing `Objects()` and `Table()` client methods)
-3. Backend constructs a system prompt containing the schema, then sends the user's natural language prompt to the configured LLM provider
+2. Backend fetches the current schema context: table names, column names+types for all tables in the current database
+3. Backend constructs a system prompt containing the schema, then sends the user's natural language prompt to the Anthropic API
 4. Backend returns `{ sql: "SELECT * FROM users WHERE created_at >= ...", explanation: "..." }`
 
-The AI feature is entirely optional — the settings page in the UI has fields for provider (OpenAI/Anthropic), API key, and model. If no key is configured, the AI button is hidden.
+The AI feature is entirely optional. If no API key is configured, the AI button is hidden in the UI.
 
 ```go
 // pkg/ai/generate.go
@@ -374,17 +351,10 @@ type GenerateResponse struct {
     Explanation string `json:"explanation"`
 }
 
-func Generate(ctx context.Context, provider Provider, req GenerateRequest) (*GenerateResponse, error)
+func Generate(ctx context.Context, apiKey, model string, req GenerateRequest) (*GenerateResponse, error)
 ```
 
-Provider interface:
-```go
-type Provider interface {
-    Complete(ctx context.Context, systemPrompt, userPrompt string) (string, error)
-}
-```
-
-Implementations for OpenAI and Anthropic, using their HTTP APIs directly (no SDKs, keep dependencies minimal). The provider is selected based on the `ai_provider` setting.
+Use the Anthropic Messages API directly via HTTP (no SDK). Default model: `claude-sonnet-4-5-20250929`.
 
 ---
 
@@ -412,8 +382,8 @@ Implementations for OpenAI and Anthropic, using their HTTP APIs directly (no SDK
 │  Objects   │  │                                     │   │
 │  Tree      │  │                                     │   │
 │            │  └─────────────────────────────────────┘   │
-│  ─Tables   │  [▶ Run] [Explain ▾] [Cancel] [💾 Save]   │
-│   users    │  [🤖 AI Generate]                          │
+│  ─Tables   │  [▶ Run] [Explain ▾] [Cancel] [Save]      │
+│   users    │  [AI Generate]                             │
 │   orders   │                                            │
 │   products │  ┌─────────────────────────────────────┐   │
 │  ─Views    │  │  Results Data Grid                  │   │
@@ -427,6 +397,10 @@ Implementations for OpenAI and Anthropic, using their HTTP APIs directly (no SDK
 │ Connected: mydb@localhost:5432 │ PG 16.2 │ 234ms │ 1k  │
 └─────────────────────────────────────────────────────────┘
 ```
+
+### Dark Mode
+
+Support light and dark modes from the start using Tailwind's `dark:` variant. Respect the system preference via `prefers-color-scheme`, with a manual toggle in settings. Monaco editor theme should match (light theme / VS Dark).
 
 ### Tab System
 
@@ -449,7 +423,6 @@ interface Tab {
 - Tabs are managed by Zustand store
 - Opening a table from the sidebar opens a table tab (or focuses existing one for that table)
 - The [+] button creates a new query tab
-- Tabs are reorderable via drag
 - Closing last tab creates a fresh query tab
 - Each query tab has its own Monaco editor instance, result set, and cancellation state
 
@@ -528,13 +501,17 @@ The data grid is the most performance-critical component.
 When a cell contains a JSON/JSONB value (detected by checking if the string starts with `{` or `[` and parses as valid JSON):
 
 1. **In the grid cell**: Show a compact preview (`{name: "...", age: 30}`) truncated to fit, with a `{▶}` expand icon
-2. **In the CellDetail view**: Render a fully interactive tree viewer:
+2. **In the CellDetail view**: Render a collapsible tree viewer:
    - Collapsible nodes for objects and arrays
    - Syntax highlighting (keys in one color, strings in another, numbers in another)
-   - Copy path button (e.g. `data.users[0].email`)
-   - Copy value button
-   - Search/filter within the JSON
-   - Raw JSON toggle with pretty-printing
+
+Build the tree viewer from scratch using recursive React components and Tailwind. No external JSON viewer library. A `<JsonNode>` component that renders based on type:
+- Object: `{` + indented key-value pairs + `}`
+- Array: `[` + indexed items + `]`
+- String: green, with quotes
+- Number: blue
+- Boolean: purple
+- Null: dimmed italic
 
 ```typescript
 // JsonbViewer.tsx
@@ -543,14 +520,6 @@ interface JsonbViewerProps {
   initialExpanded?: number  // Depth to auto-expand (default: 2)
 }
 ```
-
-Build the tree viewer from scratch using recursive React components and Tailwind. No external JSON viewer library — they're all heavy and opinionated. A `<JsonNode>` component that renders based on type:
-- Object: `{` + indented key-value pairs + `}`
-- Array: `[` + indexed items + `]`
-- String: green, with quotes
-- Number: blue
-- Boolean: purple
-- Null: dimmed italic
 
 ### Saved Queries
 
@@ -567,7 +536,7 @@ Features:
 - Delete with confirmation
 - **Team shared queries**: Queries marked as "shared" are exported to `.pgweb/queries/<title>.sql` as plain SQL files with a metadata header comment. These files can be committed to the repo. On startup, pgweb reads these files and imports them into the SQLite store (upsert by filename).
 
-Shared query file format (compatible with the existing `pkg/queries` metadata format for migration ease):
+Shared query file format:
 ```sql
 -- pgweb-query
 -- @title: Monthly active users
@@ -593,9 +562,8 @@ The AI Generate button opens a modal dialog:
 The modal shows a loading state during generation. If no API key is configured, clicking the button shows a prompt to configure one in settings.
 
 Settings page (accessible from gear icon in top-right):
-- AI Provider dropdown: OpenAI, Anthropic
-- API Key field (password input, stored in SQLite)
-- Model field (text input with sensible defaults)
+- API Key field (password input, stored in SQLite settings table)
+- Model field (text input, default: `claude-sonnet-4-5-20250929`)
 
 ### TanStack Query Integration
 
@@ -627,7 +595,6 @@ export function useRunQuery() {
     mutationFn: (params: { query: string; tabId: string }) =>
       api.post('/api/query', params),
     onSuccess: () => {
-      // Invalidate history so it refetches
       queryClient.invalidateQueries({ queryKey: ['history'] })
     },
   })
@@ -668,151 +635,71 @@ When a query is running:
 
 ### Connection Flow
 
-On startup, if pgweb was started with `--url` or `--bookmark`, the frontend skips the connection dialog and loads directly. Otherwise:
+On startup, if pgweb was started with `--url`, the frontend skips the connection dialog and loads directly. Otherwise:
 
 1. Show connection dialog (full-screen overlay)
-2. Three modes: URL scheme, Standard fields, Bookmarks dropdown
+2. Single input for PostgreSQL URL (`postgres://user:pass@host:port/db`)
 3. On successful connect, dialog closes, sidebar populates with database objects
 4. Connection info appears in status bar
 
-SSH tunnel fields are shown when "SSH" mode is selected (same fields as existing pgweb).
-
 ---
 
-## CLI Changes (`pkg/command/options.go`)
-
-New flags to add:
+## CLI Flags
 
 ```go
-StoreDir    string `long:"store-dir" description:"Directory for SQLite store and project config"`
-Dev         bool   `long:"dev" description:"Enable development mode (CORS, no embedded assets)"`
+Host     string `long:"host" description:"PostgreSQL server host" default:"localhost"`
+Port     int    `long:"port" description:"PostgreSQL server port" default:"5432"`
+User     string `long:"user" description:"Database user"`
+Pass     string `long:"pass" description:"Database password"`
+DbName   string `long:"db" description:"Database name"`
+URL      string `long:"url" description:"Database connection string (postgres://...)"`
+Ssl      string `long:"ssl" description:"SSL mode" default:"disable"`
+Bind     string `long:"bind" description:"HTTP server bind address" default:"localhost"`
+Listen   int    `long:"listen" description:"HTTP server listen port" default:"8081"`
+Prefix   string `long:"prefix" description:"URL prefix for API" default:"/"`
+OpenBrowser bool `long:"open" description:"Open browser on start"`
+StoreDir string `long:"store-dir" description:"Directory for SQLite store and project config"`
+Dev      bool   `long:"dev" description:"Enable development mode (CORS, no embedded assets)"`
+Cors     bool   `long:"cors" description:"Enable CORS headers"`
 ```
-
-Remove these flags (features we're dropping):
-- `--sessions` — no multi-session support
-- `--connect-backend` / `--connect-token` / `--connect-headers` — no third-party auth backends
-- `--no-idle-timeout` / `--idle-timeout` — single user, no need for idle cleanup
-- `--bookmarks-only` — unnecessary restriction for single-user
-
-Keep all other flags as-is.
-
----
-
-## Key Implementation Details
-
-### go:embed for Frontend Assets
-
-```go
-// static/embed.go
-package static
-
-import (
-    "embed"
-    "io/fs"
-    "net/http"
-    "os"
-)
-
-//go:embed all:dist
-var assets embed.FS
-
-func GetHandler() http.Handler {
-    if os.Getenv("PGWEB_DEV") == "1" {
-        // In dev mode, don't serve — Vite handles it
-        return http.NotFoundHandler()
-    }
-    dist, _ := fs.Sub(assets, "dist")
-    return http.FileServerFS(dist)
-}
-```
-
-In dev mode, the Gin server only serves `/api/*` routes. The Vite dev server handles all other requests and proxies `/api` to the Go backend.
-
-### Frontend Vite Config
-
-```typescript
-// vite.config.ts
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
-import tailwindcss from '@tailwindcss/vite'
-
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  build: {
-    outDir: '../static/dist',
-    emptyOutDir: true,
-  },
-  server: {
-    proxy: {
-      '/api': 'http://localhost:8081',
-    },
-  },
-})
-```
-
-### History Integration with Query Execution
-
-Every query executed through `RunQuery` also records to the SQLite history:
-
-```go
-func RunQuery(c *gin.Context) {
-    // ... execute query ...
-
-    // Record in SQLite history (non-blocking, best-effort)
-    go func() {
-        store.AddHistoryEntry(store.HistoryEntry{
-            SQL:        req.Query,
-            Database:   connCtx.Database,
-            DurationMs: result.Stats.QueryDuration,
-            RowCount:   result.Stats.RowsCount,
-            Error:      errMsg,
-        })
-    }()
-}
-```
-
-### Preserving pkg/client
-
-The `pkg/client` package is the heart of pgweb. It must be preserved with these additions:
-
-1. **`QueryWithContext(ctx context.Context, query string) (*Result, error)`** — Like `Query()` but accepts an external context for cancellation support. The existing `query()` private method already creates a context internally; the new method should pass the provided one through.
-
-2. **`GetTableColumns(table string) ([]Column, error)`** — Returns structured column info (name, type, nullable, default) for autocomplete. Can be derived from the existing `Table()` method's result, but providing a typed return is cleaner.
-
-3. **`CancelContext` field or similar** — Not needed if we use `QueryWithContext` properly.
-
-Do NOT change the existing method signatures — add new ones alongside them.
 
 ---
 
 ## What We're NOT Building
 
 - No multi-user support or user accounts
-- No authentication system (beyond the existing HTTP basic auth flag)
+- No authentication system
 - No session management (single connection, single user)
+- No SSH tunnel support
+- No bookmarks
+- No individual connection fields UI (URL only)
 - No third-party connect backends
 - No real-time/WebSocket features (polling is fine for activity view)
 - No database write GUI (INSERT/UPDATE forms) — queries only
 - No ER diagram visualization
 - No migration management
-- No dark mode in v1 (but Tailwind makes it easy to add later)
+- No XML export
+- No pg_dump export
+- No Prometheus metrics
 - No i18n
 - No mobile responsiveness (desktop tool)
+- No drag-to-reorder tabs
 
 ---
 
 ## Implementation Order
 
 1. **Frontend scaffold**: Vite + React + Tailwind + TypeScript. Get `npm run build` producing `dist/`. Get `go:embed` serving it. Verify the build pipeline end-to-end produces a working binary.
-2. **Connection flow**: Connection dialog → POST `/api/connect` → sidebar loads objects. Port existing handlers.
+2. **Connection flow**: Connection dialog → POST `/api/connect` → sidebar loads objects.
 3. **Tab system + Monaco editor**: Tab bar with add/close, Monaco mounted in each tab, run query flow working end-to-end.
 4. **Results data grid**: Virtualized table rendering query results. Column resize. NULL display. Pagination for table browsing.
 5. **SQLite store**: `pkg/store/` with migrations. Wire up saved queries CRUD endpoints.
 6. **Saved queries UI**: Save dialog, saved queries list, load into editor.
-7. **Query history**: Replace in-memory history with SQLite-backed. History panel in UI.
-8. **Query cancellation**: `QueryWithContext` on client, cancel endpoint, cancel button UX.
+7. **Query history**: SQLite-backed persistent history. History panel in UI.
+8. **Query cancellation**: Context-based cancel on backend, cancel button UX.
 9. **JSONB viewer**: Detect JSON cells, render tree viewer in CellDetail.
 10. **SQL autocomplete**: Custom Monaco completion provider reading from TanStack Query cache.
-11. **AI query generation**: `pkg/ai/`, settings UI, generate modal.
+11. **AI query generation**: `pkg/ai/`, settings UI, generate modal (Anthropic API only).
 12. **Team shared queries**: Export/import `.pgweb/queries/*.sql` files.
-13. **Polish**: Keyboard shortcuts, context menus, status bar, table/view info panels, export buttons.
+13. **Dark mode**: System preference detection + manual toggle. Monaco theme sync.
+14. **Polish**: Keyboard shortcuts, context menus, status bar, table/view info panels, export buttons.
