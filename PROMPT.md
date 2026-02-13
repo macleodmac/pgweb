@@ -1,4 +1,4 @@
-# pgweb v2: Greenfield Implementation Prompt
+# pglet v2: Greenfield Implementation Prompt
 
 ## Overview
 
@@ -13,7 +13,7 @@ For reference, the original pgweb codebase is at https://github.com/sosedoff/pgw
 ### Directory Structure
 
 ```
-pgweb/
+pglet/
 ├── main.go
 ├── go.mod
 ├── Makefile
@@ -96,8 +96,8 @@ pgweb/
 │   └── statements/              # Embedded SQL for PG introspection
 ├── static/                      # go:embed of frontend/dist
 │   └── embed.go                 # go:embed frontend/dist/*
-└── .pgweb/                      # Project-level config (gitignored except config.toml)
-    ├── pgweb.db                 # SQLite store (gitignored)
+└── .pglet/                      # Project-level config (gitignored except config.toml)
+    ├── pglet.db                 # SQLite store (gitignored)
     └── config.toml              # Project connection config (committable)
 ```
 
@@ -106,11 +106,11 @@ pgweb/
 1. `cd frontend && npm run build` produces `frontend/dist/` with `index.html`, JS chunks, CSS
 2. `static/embed.go` uses `//go:embed ../frontend/dist/*` to embed the built assets
 3. `go build -ldflags '...'` produces a single binary containing everything
-4. **Dev mode**: Vite dev server on `:5173`, Go server on `:8081` with CORS enabled. Vite proxies `/api` to Go. `PGWEB_DEV=1` env var skips embedded assets and serves from Vite.
+4. **Dev mode**: Vite dev server on `:5173`, Go server on `:8081` with CORS enabled. Vite proxies `/api` to Go. `PGLET_DEV=1` env var skips embedded assets and serves from Vite.
 
 The Makefile should have:
 - `make dev-frontend` — starts Vite dev server
-- `make dev-backend` — starts Go with `PGWEB_DEV=1` and `--cors`
+- `make dev-backend` — starts Go with `PGLET_DEV=1` and `--cors`
 - `make dev` — runs both concurrently
 - `make build` — builds frontend then Go binary
 - `make clean` — removes `frontend/dist/` and Go binary
@@ -121,12 +121,12 @@ The Makefile should have:
 
 ### Project Resolution
 
-When pgweb starts, it resolves the store location:
+When pglet starts, it resolves the store location:
 
 1. If `--store-dir` flag is set, use that path
-2. Walk from CWD upward looking for `.pgweb/` directory
-3. If not found, use `~/.pgweb/`
-4. Create the directory and `pgweb.db` if they don't exist
+2. Walk from CWD upward looking for `.pglet/` directory
+3. If not found, use `~/.pglet/`
+4. Create the directory and `pglet.db` if they don't exist
 
 ### Schema
 
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS saved_queries (
     sql         TEXT NOT NULL,
     database    TEXT NOT NULL DEFAULT '',  -- scope to a specific database, empty = all
     tags        TEXT NOT NULL DEFAULT '',  -- comma-separated
-    shared      INTEGER NOT NULL DEFAULT 0, -- 1 = exported to .pgweb/queries/*.sql
+    shared      INTEGER NOT NULL DEFAULT 0, -- 1 = exported to .pglet/queries/*.sql
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
@@ -534,11 +534,11 @@ Features:
 - Create: `Cmd/Ctrl+S` in editor opens save dialog. Pre-fills SQL from editor.
 - Edit: rename, update description, change tags
 - Delete with confirmation
-- **Team shared queries**: Queries marked as "shared" are exported to `.pgweb/queries/<title>.sql` as plain SQL files with a metadata header comment. These files can be committed to the repo. On startup, pgweb reads these files and imports them into the SQLite store (upsert by filename).
+- **Team shared queries**: Queries marked as "shared" are exported to `.pglet/queries/<title>.sql` as plain SQL files with a metadata header comment. These files can be committed to the repo. On startup, pglet reads these files and imports them into the SQLite store (upsert by filename).
 
 Shared query file format:
 ```sql
--- pgweb-query
+-- pglet-query
 -- @title: Monthly active users
 -- @description: Count of users with activity in the last 30 days
 -- @database: *
@@ -635,7 +635,7 @@ When a query is running:
 
 ### Connection Flow
 
-On startup, if pgweb was started with `--url`, the frontend skips the connection dialog and loads directly. Otherwise:
+On startup, if pglet was started with `--url`, the frontend skips the connection dialog and loads directly. Otherwise:
 
 1. Show connection dialog (full-screen overlay)
 2. Single input for PostgreSQL URL (`postgres://user:pass@host:port/db`)
@@ -700,6 +700,6 @@ Cors     bool   `long:"cors" description:"Enable CORS headers"`
 9. **JSONB viewer**: Detect JSON cells, render tree viewer in CellDetail.
 10. **SQL autocomplete**: Custom Monaco completion provider reading from TanStack Query cache.
 11. **AI query generation**: `pkg/ai/`, settings UI, generate modal (Anthropic API only).
-12. **Team shared queries**: Export/import `.pgweb/queries/*.sql` files.
+12. **Team shared queries**: Export/import `.pglet/queries/*.sql` files.
 13. **Dark mode**: System preference detection + manual toggle. Monaco theme sync.
 14. **Polish**: Keyboard shortcuts, context menus, status bar, table/view info panels, export buttons.
